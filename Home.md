@@ -37,14 +37,14 @@ The demo runs on free-tier services, so its first response can be delayed by a c
 
 | Topic | What you'll find |
 | --- | --- |
-| [[Architecture & Tech Stack | Architecture-and-Tech-Stack]] | Flask web and v1 API, FastAPI v2, shared services, PostgreSQL, Redis, and deployment layout |
-| [[API Reference | API-Reference]] | Endpoint reference, validation, caching, rate limits, and error responses |
-| [[Deployment & Operations | Deployment-and-Operations]] | Production topology, configuration, migrations, and operational notes |
-| [[SSCI Snow Algorithm | SSCI-Algorithm]] | Snow-condition inputs, categories, and algorithm overview |
-| [[Performance & Benchmarks | Performance-and-Benchmarks]] | k6 test strategy, environments, and recorded results |
-| [[Engineering Post-Mortems | Engineering-Post-Mortems]] | Engineering incidents, fixes, and lessons learned |
-| [[Troubleshooting & FAQ | Troubleshooting-and-FAQ]] | Common local-development and demo questions |
-| [[Contributing & Releases | Contributing-and-Releases]] | Contribution workflow, quality checks, and release process |
+| [Architecture & Tech Stack](https://github.com/Weatherender-foundation/Weatherender/wiki/Architecture-and-Tech-Stack) | Flask web and v1 API, FastAPI v2, shared services, PostgreSQL, Redis, and deployment layout |
+| [API Reference](https://github.com/Weatherender-foundation/Weatherender/wiki/API-Reference) | Endpoint reference, validation, caching, rate limits, and error responses |
+| [Deployment & Operations](https://github.com/Weatherender-foundation/Weatherender/wiki/Deployment-and-Operations) | Production topology, configuration, migrations, and operational notes |
+| [SSCI Snow Algorithm](https://github.com/Weatherender-foundation/Weatherender/wiki/SSCI-Algorithm) | Snow-condition inputs, categories, and algorithm overview |
+| [Performance & Benchmarks](https://github.com/Weatherender-foundation/Weatherender/wiki/Performance-and-Benchmarks) | k6 test strategy, environments, and recorded results |
+| [Engineering Post-Mortems](https://github.com/Weatherender-foundation/Weatherender/wiki/Engineering-Post-Mortems) | Engineering incidents, fixes, and lessons learned |
+| [Troubleshooting & FAQ](https://github.com/Weatherender-foundation/Weatherender/wiki/Troubleshooting-and-FAQ) | Common local-development and demo questions |
+| [Contributing & Releases](https://github.com/Weatherender-foundation/Weatherender/wiki/Contributing-and-Releases) | Contribution workflow, quality checks, and release process |
 
 ## Project links
 
