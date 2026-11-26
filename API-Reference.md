@@ -16,7 +16,6 @@ Local (Docker Compose):
 
 On Render there is a single `$PORT`; it behaves like `:8001`.
 
-
 ---
 
 ## Endpoints
@@ -41,13 +40,13 @@ On Render there is a single `$PORT`; it behaves like `:8001`.
 
 High-performance asynchronous endpoint powered by **FastAPI**, **Pydantic v2**, and `httpx`. Implemented in `src/weatherender/API/main.py`.
 
-**Query parameters**
+#### Query parameters
 
 | Param | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `city` | string | yes | 1–100 characters, validated via Pydantic v2 (`Annotated[WeatherQueryParams, Query()]`). Strips whitespace and rejects blank/whitespace-only input. |
 
-**Example**
+#### Example
 
 ```bash
 curl "https://weather-7icc.onrender.com/api/v2/weather?city=Berlin"
@@ -61,8 +60,7 @@ curl "http://localhost:8001/api/v2/weather?city=Berlin"
 
 This will **not** work on `:5001`.
 
-
-**Responses**
+#### Responses
 
 | Status | Meaning |
 | --- | --- |
@@ -85,13 +83,13 @@ API v2 uses a hybrid Pydantic v2 response model (`WeatherResponseV2`). External 
   "current": { },
   "forecast": { },
   "snow_state": {
-    "status": "Powder / Excellent Snow"
+    "status": "Powder"
   },
   "snow_forecast": [
     {
       "date": "2026-08-27",
       "snow_state": {
-        "status": "Packed / Hardpack"
+        "status": "Hard-packed snow"
       }
     }
   ],
@@ -114,7 +112,7 @@ Async readiness probe used to verify database connectivity for FastAPI routes vi
 | Status | Body |
 | --- | --- |
 | `200` | `{"status": "ok"}` |
-| `503` | `{"status": "error", "detail": "503 Service Unavailable"}` |
+| `503` | `{"detail": "503 Service Unavailable"}` |
 
 ---
 
@@ -122,13 +120,13 @@ Async readiness probe used to verify database connectivity for FastAPI routes vi
 
 Returns current conditions and a 3-day forecast for a given city via the legacy synchronous **Flask** pipeline (`src/weatherender/WEB/api_routes.py`).
 
-**Query parameters**
+#### Query parameters
 
 | Param | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `city` | string | yes | 1–100 characters, validated via a Marshmallow schema |
 
-**Example**
+#### Example
 
 ```bash
 curl "https://weather-7icc.onrender.com/api/weather?city=Berlin"
@@ -141,8 +139,7 @@ curl "http://localhost:5001/api/weather?city=Berlin"
 curl "http://localhost:8001/api/weather?city=Berlin"
 ```
 
-
-**Responses**
+#### Responses
 
 | Status | Meaning |
 | --- | --- |
@@ -241,7 +238,7 @@ Marshmallow validation returns a field-keyed structure:
 
 ### 3. City Not Found (`404 Not Found`)
 
-Returned when a city is not found by WeatherAPI:
+Returned when a city is not found by WeatherAPI. Flask v1 returns:
 
 ```json
 {
@@ -251,13 +248,35 @@ Returned when a city is not found by WeatherAPI:
 }
 ```
 
+FastAPI v2 wraps the same message in its standard `detail` field:
+
+```json
+{
+  "detail": {
+    "message": "City 'Nowhereville' not found."
+  }
+}
+```
+
 ### 4. Upstream Provider Errors (`502 Bad Gateway`)
 
-Returned when WeatherAPI is unavailable, returns a server error, or provides an invalid response.
+Returned when WeatherAPI is unavailable, returns a server error, or provides an invalid response. Flask v1 returns an `error` object; FastAPI v2 returns the message inside `detail`.
+
+Flask v1:
 
 ```json
 {
   "error": {
+    "message": "Weather provider unavailable"
+  }
+}
+```
+
+FastAPI v2:
+
+```json
+{
+  "detail": {
     "message": "Weather provider unavailable"
   }
 }

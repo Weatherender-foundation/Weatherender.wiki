@@ -1,33 +1,57 @@
 <p align="center">
-  <img src="https://avatars.githubusercontent.com/u/323290598?s=60&v=4" width="140" alt="Weatherender Foundation">
+  <img src="https://avatars.githubusercontent.com/u/323290598?s=100&v=4" width="100" alt="Weatherender Foundation">
 </p>
 
-## 🌦 Welcome to Weatherender
+<h1 align="center">Weatherender</h1>
 
-1. **Try the live deployment**
-   * Open the web dashboard at **[Weatherender](https://weather-7icc.onrender.com/)**.
-   * Explore the interactive API docs: **[FastAPI v2 Swagger](https://weather-7icc.onrender.com/v2/docs)** or **[Flask v1 Swagger](https://weather-7icc.onrender.com/apidocs)**.
-2. **Run it locally or install the CLI**
-   * Check the **[[Quick Start & Installation|Quick-Start-and-Installation]]** guide for Docker Compose and `pip install weatherender`.
-3. **Understand the snow algorithm**
-   * Read how **[[SSCI Snow Algorithm|SSCI-Algorithm]]** classifies snow quality (*Dry champagne powder!*, *Ice crust*, *Spring slush*, *Wind slab*).
+<p align="center">
+  Weather insights for the mountains — with a special focus on snow conditions.
+</p>
 
-If you find this project useful, consider starring the repository or sponsoring **[@LyapinAlexey](https://github.com/LyapinAlexey)** ❤️.
+<p align="center">
+  <a href="https://weather-7icc.onrender.com/">Live demo</a> ·
+  <a href="https://github.com/Weatherender-foundation/Weatherender">Source code</a> ·
+  <a href="https://pypi.org/project/weatherender/">PyPI package</a>
+</p>
 
-## 🛠 Architecture & API
+## Explore Weatherender
 
-Weatherender runs a dual-stack Python backend (Flask v1 + FastAPI v2 mounted via `WSGIMiddleware`) backed by PostgreSQL and Redis:
+Weatherender combines a web dashboard, a command-line tool, and two JSON API generations in one Python project. It retrieves weather forecasts, estimates snow-surface conditions, caches provider responses, and stores request records in PostgreSQL.
 
-1. **[[Architecture & Tech Stack|Architecture-and-Tech-Stack]]** — system components, request lifecycles, and single-image production layout.
-2. **[[API Reference|API-Reference]]** — `/api/v2/weather` & `/api/weather` specs, Pydantic v2 / Marshmallow schemas, and `25 req/min` rate limits.
-3. **[[Deployment & Operations|Deployment-and-Operations]]** — Render + Supabase + Upstash setup, manual Alembic migrations, and cold-start mitigation.
+Start here:
 
-## 🚀 Engineering & Benchmarks
+- **New to the project?** Follow [[Quick Start & Installation|Quick-Start-and-Installation]] to launch the stack with Docker Compose or install the CLI.
+- **Want the big picture?** See [[Architecture & Tech Stack|Architecture-and-Tech-Stack]] for the service layout and how Flask and FastAPI fit together.
+- **Building an integration?** Use the [[API Reference|API-Reference]] for endpoints, request parameters, and response behavior.
+- **Curious about snow labels?** Read [[SSCI Snow Algorithm|SSCI-Algorithm]] to learn how weather inputs map to snow-condition categories.
 
-1. **[[Performance & Benchmarks|Performance-and-Benchmarks]]** — `k6` load, stress, and spike testing results across sync `gevent` and async FastAPI stacks.
-2. **[[Engineering Post-Mortems|Engineering-Post-Mortems]]** — root-cause analyses of real production incidents (`HEAD` DB pollution, `flask-limiter` blueprint mismatch, PyPI `2.0.0` packaging).
-3. **[[Troubleshooting & FAQ|Troubleshooting-and-FAQ]]** — fixes for common Docker, Alembic, Redis, and free-tier demo issues.
+## Try the live demo
 
-## 🤝 Contributing
+- [Weather dashboard](https://weather-7icc.onrender.com/)
+- [FastAPI v2 — Swagger UI](https://weather-7icc.onrender.com/v2/docs) · [ReDoc](https://weather-7icc.onrender.com/v2/redoc)
+- [Flask API v1 — Swagger UI](https://weather-7icc.onrender.com/apidocs)
 
-Check the rest of the wiki in the sidebar or see **[[Contributing & Releases|Contributing-and-Releases]]** for branch workflows, Conventional Commits, and release automation.
+The demo runs on free-tier services, so its first response can be delayed by a cold start. Availability and database state may also vary; see [[Troubleshooting & FAQ|Troubleshooting-and-FAQ]] before reporting a local setup issue.
+
+## Inside the project
+
+| Topic | What you'll find |
+| --- | --- |
+| [[Architecture & Tech Stack | Architecture-and-Tech-Stack]] | Flask web and v1 API, FastAPI v2, shared services, PostgreSQL, Redis, and deployment layout |
+| [[API Reference | API-Reference]] | Endpoint reference, validation, caching, rate limits, and error responses |
+| [[Deployment & Operations | Deployment-and-Operations]] | Production topology, configuration, migrations, and operational notes |
+| [[SSCI Snow Algorithm | SSCI-Algorithm]] | Snow-condition inputs, categories, and algorithm overview |
+| [[Performance & Benchmarks | Performance-and-Benchmarks]] | k6 test strategy, environments, and recorded results |
+| [[Engineering Post-Mortems | Engineering-Post-Mortems]] | Engineering incidents, fixes, and lessons learned |
+| [[Troubleshooting & FAQ | Troubleshooting-and-FAQ]] | Common local-development and demo questions |
+| [[Contributing & Releases | Contributing-and-Releases]] | Contribution workflow, quality checks, and release process |
+
+## Project links
+
+- [GitHub repository](https://github.com/Weatherender-foundation/Weatherender)
+- [Open an issue](https://github.com/Weatherender-foundation/Weatherender/issues)
+- [PyPI: `weatherender`](https://pypi.org/project/weatherender/)
+- [GitHub Container Registry image](https://github.com/Weatherender-foundation/Weatherender/pkgs/container/weatherender-api)
+- [License: GNU AGPL v3.0](https://github.com/Weatherender-foundation/Weatherender/blob/main/LICENSE)
+
+Weatherender is maintained by [Alexey Lyapin](https://github.com/LyapinAlexey). If you find the project useful, consider starring the repository.

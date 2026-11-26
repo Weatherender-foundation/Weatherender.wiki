@@ -2,6 +2,8 @@
 
 Load testing is done with [k6](https://k6.io/). Scripts live in `load_tests/`.
 
+> **Interpreting these results:** the figures below are historical measurements from different revisions and deployment configurations. The current production container uses four Uvicorn workers and mounts Flask through `WSGIMiddleware`; the local Flask-only `web` container uses Gunicorn with `gevent`. Older references to the Render service running Gunicorn describe an earlier topology, not the current production process. Treat the results as records of those test runs, not as a fresh benchmark of the current deployment.
+
 ## Strategy
 
 Two environments are used, on purpose:
@@ -22,7 +24,7 @@ Two environments are used, on purpose:
 | `stress_v2.js`    | Local (docker-compose)    | 40         | Find the async stack's breaking point, ramped gradually |
 | `spike_v2.js`     | Local (docker-compose)    | 50         | Sudden traffic burst against the async stack, check recovery |
 
-All v1 scripts hit three endpoints per iteration: `/health` (touches the DB), `/api/ping` (no DB, no external call), and `/api/weather?city=<random>` (external WeatherAPI call + Redis cache, random city per iteration to force cache misses; also writes a `WeatherRequest` row on every outcome, success or failure). The v2 scripts mirror this with two groups — `/api/v2/health` and `/api/v2/weather?city=<random>` — since the async stack has no `/api/ping`-equivalent no-DB endpoint.
+All v1 scripts hit three endpoints per iteration: `/health` (touches the DB), `/api/ping` (no DB, no external call), and `/api/weather?city=<random>` (external WeatherAPI call + Redis cache, random city per iteration to force cache misses). Valid weather requests that reach the handler are recorded in PostgreSQL on success or upstream failure; rate-limited `429` requests are rejected before the handler and are not recorded. The v2 scripts mirror this with two groups — `/api/v2/health` and `/api/v2/weather?city=<random>` — since the async stack has no `/api/ping`-equivalent no-DB endpoint.
 
 > **Methodology note:** all sections below up to "Rate-Limiting-Aware Re-run" predate the stress/spike scripts' own success checks being updated to reflect rate limiting on `/api/v2/weather` (`slowapi`, added 2026-08-26) and `/api/weather` (`flask-limiter`). At the time these numbers were captured, `429 Too Many Requests` was not an expected response in `stress.js`/`spike.js`/`stress_v2.js`/`spike_v2.js` and counted as a failure — even though a `429` from your own rate limiter under high concurrency is the system working correctly, not breaking. This inflates the historical `checks_failed`/`http_req_failed` figures below relative to what the application actually sustains. See "Rate-Limiting-Aware Re-run" for numbers that treat `200`/`429` as equally successful outcomes.
 
@@ -40,7 +42,7 @@ No issues — confirms the deployed `/health` endpoint is reachable and responsi
 
 10 VUs, ~1m40s, hitting all three endpoints with randomized cities.
 
-### Baseline (sync Gunicorn workers, 4 workers)
+### Historical baseline (sync Gunicorn workers, 4 workers)
 
 - `http_req_duration`: avg 993ms, p(95) 877ms, **max 21.96s**
 - `checks_failed`: 7.35%
@@ -51,9 +53,10 @@ No issues — confirms the deployed `/health` endpoint is reachable and responsi
 
 ### Fix 1 — Switch to gevent workers
 
-Changed Gunicorn's worker class to `gevent` (`--worker-class gevent --worker-connections 50`), which lets each worker handle many requests concurrently instead of blocking on I/O.
+Changed the local Flask-only Gunicorn worker class to `gevent` (`--worker-class gevent --worker-connections 50`), which lets each worker handle many requests concurrently instead of blocking on I/O. These results describe the sync Gunicorn stack, not the current combined Uvicorn production process.
 
 **Result:**
+
 - `http_req_duration`: avg **196ms** (5x better), p(95) **380ms** (2x better), max **1.83s** (12x better)
 - `checks_failed`: **3.69%** (down from 7.35%)
 - `http_req_failed`: **7.39%**
@@ -63,7 +66,7 @@ Clear, significant win. Most of the catastrophic multi-second outliers disappear
 
 ### Fix 2 — psycogreen (patch psycopg2 for gevent)
 
-`gevent`'s monkey-patching doesn't cover `psycopg2` (a C extension with its own blocking I/O), so DB calls could still block an entire worker even under gevent. Added `psycogreen` to explicitly patch `psycopg2` for gevent compatibility.
+`gevent`'s monkey-patching doesn't cover `psycopg2` (a C extension with its own blocking I/O), so DB calls could still block a worker even under gevent. Added `psycogreen` to explicitly patch `psycopg2` for the local Flask/Gunicorn process.
 
 **Result:** no meaningful change (`checks_failed` 2.85%, `http_req_failed` 5.70% — within normal run-to-run variance seen across repeated identical runs, e.g. 7.35% / 3.69% / 4.78% for the same gevent-only build).
 
@@ -79,10 +82,10 @@ Gradual ramp: 10 → 20 → 30 → 40 VUs, 30s per step, against `localhost:5001
 
 Even with no network or CPU constraints, a small but consistent error rate remains at higher concurrency (30-40 VUs). Two hypotheses were tested and ruled out:
 
-1. **SQLAlchemy connection pool exhaustion** — increased `pool_size` from the default (5) to 10, with `max_overflow=20`. Result: **no change** (`checks_failed` 3.08%, within noise). Kept anyway as safe headroom (see [`DEPLOYMENT.md`](DEPLOYMENT.md)).
-2. **Gunicorn worker count** — kept at `-w 4` (the number these benchmarks were run against): since the connection-pool fix (a more direct lever) had zero effect, and CPU wasn't the constraint locally, increasing the worker count further seemed unlikely to help either. `-w 4` is also what's running in production, via `WEB/Dockerfile`'s `CMD` (Render has no separate start command override), so the numbers documented here match what's actually deployed.
+1. **SQLAlchemy connection pool exhaustion** — increased `pool_size` from the default (5) to 10, with `max_overflow=20`. Result: **no change** (`checks_failed` 3.08%, within noise). Kept as configured headroom (see [[Deployment & Operations|Deployment-and-Operations]]).
+2. **Gunicorn worker count** — kept at `-w 4` (the number these benchmarks were run against): since the connection-pool fix (a more direct lever) had zero effect, and CPU wasn't the constraint locally, increasing the worker count further seemed unlikely to help either. Four Gunicorn workers remain configured for the local Flask-only `web` container; the combined production container separately uses four Uvicorn workers.
 
-**Conclusion:** the ~3-6% error rate at 30-40+ concurrent VUs appears to be an architectural ceiling of the current sync-code-on-gevent-workers approach (context-switch overhead, OS-level TCP backlog), not a config value that can be tuned away. **Caveat (added later):** at the time of this run, `stress.js` did not yet treat `429` as a success — some fraction of this "error rate" may reflect the rate limiter correctly rejecting excess traffic rather than a genuine architectural ceiling. See "Rate-Limiting-Aware Re-run" below for a cleaner signal.
+**Historical conclusion:** the measured error rate was initially interpreted as a possible ceiling of the sync-code-on-gevent-workers approach. **Caveat:** at the time of this run, `stress.js` did not yet treat `429` as a success — some fraction of this "error rate" may reflect the rate limiter correctly rejecting excess traffic rather than a genuine architectural ceiling. See "Rate-Limiting-Aware Re-run" below for a cleaner signal.
 
 ## Spike Test (Local) — Historical, pre-rate-limiting methodology
 
@@ -96,7 +99,7 @@ Nearly identical to the stress test's numbers at a similar VU count. **The appli
 
 ## Async API v2 Testing — A Counter-Intuitive Result (Historical, pre-rate-limiting methodology)
 
-With `/api/v2/*` merged into the Render deployment (see [`DEPLOYMENT.md`](DEPLOYMENT.md)'s single-image `WSGIMiddleware` setup), the same four-test methodology was run against the async FastAPI stack, before `slowapi` rate limiting existed on `/api/v2/weather`. **The expectation, based on the v1 investigation above, was that a true async stack would outperform sync-on-gevent.** The initial results said otherwise.
+With `/api/v2/*` merged into the Render deployment (see [[Deployment & Operations|Deployment-and-Operations]]), the same four-test methodology was run against the async FastAPI stack, before `slowapi` rate limiting existed on `/api/v2/weather`. **The expectation, based on the earlier v1 investigation, was that a true async stack would outperform sync-on-gevent.** The initial results said otherwise. This historical comparison does not isolate the effect of today's combined production topology.
 
 ### Smoke Test v2 (Render) — Initial Run
 
@@ -143,6 +146,7 @@ Average latency stayed low, but max latency (4.17s) was ~12x worse than v1's loc
 `API/async_db.py`'s `create_async_engine(ASYNC_DATABASE_URL)` was called with no explicit `pool_size`/`max_overflow`, unlike the sync engine in `models.py` (`pool_size=10, max_overflow=20`, raised during the v1 investigation above). SQLAlchemy's async engine defaults to `pool_size=5, max_overflow=10` — half the sync engine's configured headroom — while being tested at equal or higher concurrency (40–50 VUs for stress/spike).
 
 **Fix applied:**
+
 ```python
 engine = create_async_engine(
     ASYNC_DATABASE_URL,
@@ -172,7 +176,7 @@ engine = create_async_engine(
 
 ## Rate-Limiting-Aware Re-run (Stress & Spike, v1 + v2)
 
-After confirming both `/api/weather` (`flask-limiter`) and `/api/v2/weather` (`slowapi`) enforce **25 requests/minute per IP per worker** (see [`API.md`](API.md)'s Rate Limiting section), `stress.js`, `spike.js`, `stress_v2.js`, and `spike_v2.js` were updated to treat **both `200` and `429`** as expected, successful responses. A `429` under 40-50 concurrent VUs is the rate limiter doing its job correctly — not the application breaking — so counting it as a failure was double-penalizing the stack for a feature working as designed.
+After confirming both `/api/weather` (`flask-limiter`) and `/api/v2/weather` (`slowapi`) enforce **25 requests/minute per IP per worker** (see [[API Reference|API-Reference]]), `stress.js`, `spike.js`, `stress_v2.js`, and `spike_v2.js` were updated to treat **both `200` and `429`** as expected, successful responses. A `429` under 40-50 concurrent VUs is the rate limiter doing its job correctly — not the application breaking — so counting it as a failure was double-penalizing the stack for a feature working as designed.
 
 **These numbers are not directly comparable to the historical sections above**, which predate this change and counted every `429` as an error.
 
@@ -200,6 +204,7 @@ After confirming both `/api/weather` (`flask-limiter`) and `/api/v2/weather` (`s
 | Spike v2 (after pool fix)      | Local       | v2 async | 3.78%          | 7.56%            | 7.33ms        | **56.89ms**   |
 
 **Key takeaways:**
+
 - Switching Gunicorn from `sync` to `gevent` workers was the single highest-impact fix for v1, cutting worst-case latency by ~12x and error rate roughly in half on the Render deployment.
 - Neither `psycogreen` nor a larger SQLAlchemy connection pool moved the needle for v1 locally under the historical methodology.
 - The async v2 stack initially showed a *higher* error rate and worse tail latency than v1 under the historical methodology — the assumption "async is automatically faster" did not hold at first.

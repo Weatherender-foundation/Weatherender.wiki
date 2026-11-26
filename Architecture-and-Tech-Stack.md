@@ -1,277 +1,157 @@
-# Architecture and Project Structure
+<p align="center">
+  <img src="https://avatars.githubusercontent.com/u/323290598?s=100&v=4" width="82" alt="Weatherender Foundation">
+</p>
 
-This document details the high-level architecture, design patterns, component interactions, and deployment structure of **Weatherender**.
+<h1 align="center">Architecture &amp; Tech Stack</h1>
 
----
+<p align="center">
+  One Python project. Two API stacks. A shared weather domain.
+</p>
 
-## 1. High-Level Architecture Overview
+<p align="center">
+  <a href="https://github.com/Weatherender-foundation/Weatherender">Repository</a> ·
+  <a href="https://weather-7icc.onrender.com/v2/docs">API v2 docs</a> ·
+  <a href="https://weather-7icc.onrender.com/apidocs">API v1 docs</a>
+</p>
 
-`Weatherender` is a production-grade, containerized application providing a RESTful web interface (Flask), a command-line interface (CLI), and an asynchronous JSON API v2 (FastAPI). It features external API integrations, multi-level fallback strategies, asynchronous production worker configurations, and real-time observability. In production, the Flask and FastAPI stacks are merged into a single deployed image — see [Component 6.5](#6-infrastructure-observability--cloud-deployment) below.
+Weatherender combines a Flask web application, a synchronous JSON API, an asynchronous FastAPI API, and a CLI. PostgreSQL stores request history, Redis caches upstream weather responses, and a shared Python domain layer connects the interfaces.
 
-The installable Python package lives under `src/weatherender/` (`pip install weatherender`). The production / GHCR image is `ghcr.io/weatherender-foundation/weatherender-api`.
+> **The key deployment detail:** local Compose runs Flask on `:5001` and the combined FastAPI + Flask service on `:8001`. Production uses the combined service: Uvicorn serves FastAPI directly and mounts Flask through `a2wsgi.WSGIMiddleware`.
 
-![Project Architecture](architecture.svg)
+## At a glance
 
-### Key Architectural Characteristics
+| Interface | Runtime | Main responsibility |
+| --- | --- | --- |
+| Web dashboard + API v1 | Flask · synchronous | HTML UI and `/api/weather` |
+| API v2 | FastAPI · asynchronous | `/api/v2/weather` and async readiness |
+| CLI | Python console script | Prompt for a city and display a forecast |
+| Shared services | Python · SQLAlchemy | Weather provider, SSCI, Redis cache, request history |
 
-- **Shared Core Services:** Both WEB and CLI interfaces leverage a unified business logic and data access layer.
-- **Resilience & Fallback:** Automatic IP geolocation failover chain and graceful degradation when Redis caching is offline.
-- **Production Performance:** Flask served via Gunicorn utilizing `gevent` workers, with `psycogreen` patching `psycopg2` for non-blocking PostgreSQL network I/O. The Gunicorn bootstrap config patches SSL in the master before importing application modules; workers apply the remaining gevent patches, and the Flask app only applies the psycopg patch when running in an already-patched gevent worker. The API's WSGI executor threads remain unpatched.
-- **Data Maintenance:** Deterministic periodic DB cleanup via APScheduler, guarded by a lock-file leader-election pattern to avoid duplicate execution across Gunicorn workers.
-- **Single-Image Deployment:** Render (and GHCR) use a single `uvicorn` process from `src/weatherender/API/Dockerfile` that mounts the synchronous Flask app inside the async FastAPI app via `WSGIMiddleware`. Locally Compose still runs two containers: `web` on **5001** (Flask only) and `api` on **8001** (FastAPI + the same Flask app mounted). Production matches the `api` container, not `web`.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Weatherender-foundation/Weatherender/main/docs/architecture.svg" alt="Weatherender architecture diagram" width="900">
+</p>
 
+## Service topology
 
----
-
-## 2. Tech Stack & Infrastructure
-
-| Layer | Technologies & Tools |
-| --- | --- |
-| **Language & Web Engine** | Python 3.13, Flask, Gunicorn (`gevent` + `psycogreen`) |
-| **Database & ORM** | PostgreSQL (Supabase in prod), SQLAlchemy, Alembic |
-| **Caching Layer** | Redis / Upstash Redis (`redis-py`) |
-| **Validation & Docs** | Marshmallow, `apispec`, `flask-swagger-ui` (OpenAPI 3.0) |
-| **Security & Rate Limiting** | `flask-talisman` (headers), `Flask-Limiter` (v1), `SlowAPI` (v2) |
-| **Observability** | `prometheus-flask-exporter`, structured JSON logging |
-| **DevOps & Hosting** | Docker, Docker Compose, GitHub Actions, GHCR, Render, external cron-job service |
-| **Packaging** | `pyproject.toml` (`weatherender==2.0.1` on PyPI) |
-| **Testing & Performance** | Pytest, `unittest.mock`, Codecov, k6 (load testing) |
-| **Async Stack** | FastAPI, Uvicorn, httpx (async), Pydantic v2, `redis.asyncio`, `asyncpg` |
-
----
-
-## 3. Directory & File Structure
-
-```text
-Weatherender/
-├── src/weatherender/                 # installable package (PyPI: weatherender)
-│   ├── WEB/                          # Flask web application layer
-│   │   ├── app.py                    # Talisman, rate limiter, Prometheus, /, /health
-│   │   ├── api_routes.py             # JSON API blueprint (/api/weather, /api/ping, /api/apispec.json)
-│   │   ├── extensions.py             # flask-limiter instance (avoids circular imports)
-│   │   ├── scheduler.py              # APScheduler DB cleanup with lock-file leader election
-│   │   ├── swagger_config.py         # OpenAPI 3.0 + Swagger UI
-│   │   ├── gunicorn_bootstrap.py     # patches SSL early and prints the startup banner
-│   │   └── Dockerfile                # local Flask-only container (port 5001)
-│   ├── logging_config.py             # structured JSON logging
-│   ├── API/                          # FastAPI v2 + mounted Flask — sole Render / GHCR image
-│   │   ├── main.py                   # ASGI entry; mounts WEB.app via WSGIMiddleware
-│   │   ├── async_services.py         # httpx.AsyncClient mirror of WeatherService
-│   │   ├── async_cache.py            # redis.asyncio singleton cache
-│   │   ├── async_db.py               # create_async_engine / AsyncSessionLocal (asyncpg)
-│   │   ├── pydantic_schemas.py       # Pydantic v2 query + response models
-│   │   └── Dockerfile                # GHCR + Render image (port 8001: Flask + FastAPI)
-│   ├── CLI/
-│   │   ├── main.py                   # console script: weatherender
-│   │   └── Dockerfile
-│   ├── config.py                     # environment-based settings
-│   ├── models.py                     # SQLAlchemy ORM
-│   ├── services.py                   # WeatherAPI + IP fallback chain
-│   ├── cache.py                      # Redis TTL cache, graceful fallback
-│   ├── dbclear.py                    # purge WeatherRequest rows older than 30 days
-│   ├── schemas.py                    # Marshmallow validation
-│   └── snow.py                       # SSCI snow-surface algorithm
-├── tests/
-├── load_tests/
-├── docs/
-│   ├── PERFORMANCE.md
-│   ├── DEPLOYMENT.md
-│   ├── API.md
-│   ├── CHANGELOG.md
-│   ├── ARCHITECTURE.md
-│   └── architecture.svg
-├── alembic/
-├── src/weatherender/scripts/
-│   └── check_limit.sh
-├── pyproject.toml
-├── docker-compose.yml
-└── .github/workflows/
-    ├── ci.yml
-    └── publish-github.yml            # build & push GHCR image
-```
-
----
-
-## 4. Component Responsibilities
-
-### Web Layer (`src/weatherender/WEB/`)
-
-- **`app.py`:** Registers `flask-talisman` (secure headers), `PrometheusMetrics` (`/metrics`), and `Flask-Limiter` (rate limiting, applied to `/` and, per-route, to `/api/weather` and `/api/apispec.json`). It does not monkey-patch gevent on import: Gunicorn's gevent worker owns that setup, while the API's `a2wsgi` thread pool keeps the standard-library executor queue.
-- **`api_routes.py`:** A separate Flask Blueprint (`api_bp`) exposing the JSON REST API — `/api/weather`, `/api/ping`, `/api/apispec.json`. `/api/weather` and `/api/apispec.json` carry their own `@limiter.limit(...)` decorators (imported from `WEB/extensions.py`); `/api/ping` is intentionally left unlimited.
-- **`swagger_config.py`:** Exposes interactive API documentation at `/apidocs` and the JSON specification at `/api/apispec.json`.
-- **`logging_config.py`:** Enforces structured JSON formatted logs across the application context for machine-readable log parsing.
-- **`scheduler.py`:** Runs periodic maintenance via APScheduler's `BackgroundScheduler`, calling `dbclear.clear()` every 7 days to purge `WeatherRequest` rows older than 30 days. Since Gunicorn runs multiple worker processes (`-w 4`), a naive scheduler start would run once per worker. This is solved with a **lock-file leader-election pattern**: each worker atomically attempts to create `/tmp/scheduler_leader.lock` via `os.open(path, O_CREAT | O_EXCL | O_WRONLY)`; only the worker that succeeds starts the scheduler. Known limitation: the lock file persists for the container's lifetime, so if Gunicorn restarts a crashed leader worker, the new process won't reclaim leadership until the next deploy (fresh filesystem). `init_scheduler()` is called from `app.py` after `Config.validate()`, so a failing config prevents lock acquisition rather than leaving a stale, unclaimed lock behind.
-
-Local Compose command:
-
-```text
-gunicorn weatherender.WEB.app:app --config src/weatherender/gunicorn_bootstrap.py --worker-class gevent --worker-connections 50 -w 4 -b 0.0.0.0:5001
-```
-
-In Docker, use the equivalent absolute path, `--config /app/src/weatherender/gunicorn_bootstrap.py`, so gevent is patched before importing the application and its HTTP/SSL dependencies.
-
-The CLI prints its ASCII banner once per invocation. The Flask/Gunicorn service prints it from the Gunicorn master startup hook, and the Uvicorn container prints it before launching workers; importing the Flask app does not print it.
-
-### Core Domain Services (`services.py`, `schemas.py`, `snow.py`)
-
-- **`services.py`:** Encapsulates weather requests via [WeatherAPI](https://www.weatherapi.com/). Executes **IP geolocation fallback chain**: `ip-api.com` first, then `ipinfo.io`.
-- **`schemas.py`:** Strictly validates incoming query parameters (e.g. city names) and standardizes API output formats using Marshmallow.
-- **`snow.py`:** Snow Surface Condition Index (SSCI) algorithm used by both stacks.
-
-### Async API Layer (`src/weatherender/API/`)
-
-- **`main.py`:** FastAPI ASGI app exposing `/api/v2/weather` and `/api/v2/health`. `city` is validated via `Annotated[WeatherQueryParams, Query()]` (`pydantic_schemas.py`) rather than a bare `Query(...)` — 1–100 characters, blank/whitespace-only rejected. Rate limiting is enforced on `GET /api/v2/weather` via `slowapi` (25 req/min per IP). Mounts the entire synchronous Flask app at `/` via `a2wsgi.WSGIMiddleware`, making this the single process Render and GHCR deploy. Because the app does not enable gevent patching itself, the WSGI bridge's `ThreadPoolExecutor` retains standard-library threading and queue behavior.
-- **`async_services.py` / `async_cache.py` / `async_db.py`:** async counterparts to `services.py`, `cache.py`, and the sync engine in `models.py`, built on `httpx.AsyncClient`, `redis.asyncio`, and `create_async_engine` (asyncpg) respectively — intentionally separate from the sync stack rather than shared.
-- **`pydantic_schemas.py`:** Pydantic v2 equivalent of `schemas.py`'s Marshmallow validation, scoped to `API/` only.
-
-Production / GHCR command:
-
-```text
-uvicorn weatherender.API.main:app --host 0.0.0.0 --port ${PORT} --workers 4
-```
-
-### CLI (`src/weatherender/CLI/`)
-
-Console script declared in `pyproject.toml`:
-
-```toml
-[project.scripts]
-weatherender = "weatherender.CLI.main:main"
-```
-
-Run with `weatherender` after `pip install weatherender`, or `docker compose run --rm cli weatherender`.
-At startup, the CLI prints a stylized ASCII Weatherender banner using the `art` package.
-
-### Data & Caching Engine (`models.py`, `cache.py`, `alembic/`)
-
-- **`models.py`:** Defines database tables (request history records) managed via SQLAlchemy, with `pool_size=10, max_overflow=20` configured on the engine (raised from SQLAlchemy's defaults during load testing — see [`PERFORMANCE.md`](PERFORMANCE.md)).
-- **`cache.py`:** Implements key-value operations against Redis with a default 5-minute TTL (`REDIS_TTL`). Implements **graceful degradation**: catches Redis connectivity errors automatically, ensuring the app proceeds to fetch data directly from upstream sources without breaking client execution.
-- **`dbclear.py`:** Deletes `WeatherRequest` rows older than 30 days (`created_at < now - 1 month`). Invoked on a schedule by `WEB/scheduler.py`; can also be run standalone.
-- **`alembic/`:** Maintains database schema version control.
-
----
-
-## 5. System Execution & Data Flow
-
-There are two distinct request paths that write different amounts of data — this distinction matters when interpreting load-test results (see [`PERFORMANCE.md`](PERFORMANCE.md)):
-
-### Web UI (`/`) — writes a request record on every call
-
-```text
-Client (browser, form POST/GET)
-│
-▼
-[ WEB Layer: app.py ] ─── (Rate Limiter: 25/min per IP, Security Headers)
-│
-▼
-[ Validation Layer ] ─── (Marshmallow in schemas.py)
-│
-▼
-[ Service Layer ] (services.py → WeatherService.get_weather)
-│
-├───────────────────────────────┐
-▼                               ▼
-[ Redis Cache Check ]           [ Cache Miss / Bypass ]
-(cache.py with 5m TTL)          │
-│                               ▼
-├─ (Hit) ────────►              [ Fetch External API Data ]
-│                               (WeatherAPI / IP Fallback Chain)
-│                               │
-│                               ▼
-│                               [ Cache the fresh response in Redis ]
-│                               │
-▼                               ▼
-└──────────────► [ Write a WeatherRequest row to PostgreSQL ]
-│
-▼
-[ Render HTML template ]
-```
-
-### JSON API (`/api/weather`) — writes a request record on every call (including validation failures)
-
-```text
-Client (API consumer)
-│
-▼
-[ WEB Layer: api_routes.py ] ─── (per-route rate limiter on /api/weather)
-│
-▼
-[ Validation Layer ] ─── (Marshmallow in schemas.py)
-│
-├─ (Invalid) ──► [ Write a WeatherRequest row (success=0) ] ──► [ Return 400 ]
-│
-▼ (Valid)
-[ Service Layer ] (services.py → WeatherService.get_weather)
-│
-├─ (Cache hit) ──────────► [ Return cached JSON ]
-│
-└─ (Cache miss) ─► [ Fetch External API Data ] ─► [ Cache in Redis ]
-│
-▼
-[ Write a WeatherRequest row to PostgreSQL ]
-(success=1 or success=0 depending on upstream result)
-│
-▼
-[ Return JSON ]
-```
-
-### Async JSON API (`/api/v2/weather`) — writes a request record on every call, fully async
-
-```text
-Client (async API consumer)
-│
-▼
-[ API Layer: main.py ] ─── (Rate Limiter: slowapi 25/min per IP)
-│
-▼
-[ Validation Layer ] ─── (Pydantic v2 in pydantic_schemas.py)
-│
-▼
-[ Async Service Layer ] (async_services.py → AsyncWeatherService.get_weather_async)
-│
-├─ (Cache hit) ──────────► [ Return cached JSON ]
-│                          (async_cache.py, redis.asyncio)
-│
-└─ (Cache miss) ─► [ Fetch External API Data ] ─► [ Cache in Redis ]
-│
-▼
-[ Write a WeatherRequest row to PostgreSQL ]
-(async_db.py, AsyncSessionLocal)
-│
-▼
-[ Return JSON ]
-```
-
----
-
-## 6. Infrastructure, Observability & Cloud Deployment
-
-1. **Gunicorn + Gevent Stack:** In production (inside the mounted Flask app), Gunicorn uses `gevent` workers (`-w 4 --worker-class gevent --worker-connections 50`) alongside `psycogreen`, which patches `psycopg2` for non-blocking PostgreSQL I/O under gevent. This was adopted after load testing showed Gunicorn's default `sync` workers dropping connections under concurrent load — see [`PERFORMANCE.md`](PERFORMANCE.md) for the full investigation and before/after numbers.
-2. **Cold-Start & Database Connection Optimization:**
-   - Hosted on Render (app) + Supabase (PostgreSQL) + Upstash (Redis). Full setup steps in [`DEPLOYMENT.md`](DEPLOYMENT.md).
-   - A scheduled job on an external cron-job service sends an HTTP GET request to `/api/ping` every 10 minutes.
-   - `/api/ping` bypasses the database completely, keeping the web container warm while preserving Supabase's limited free-tier connection pool.
-3. **Observability:**
-   - `/metrics`: Exposes real-time application metrics formatted for **Prometheus**.
-   - `/health`: Readiness check verifying database connectivity, used by Docker Compose's `service_healthy` condition.
-   - Structured JSON logging facilitates monitoring and diagnostic ingestion.
-4. **Automated CI/CD Pipeline:**
-   - **GitHub Actions** (`ci.yml`) enforces code quality checks (Ruff, Mypy) and executes the full `pytest` suite before triggering deploy webhooks to production.
-   - **`publish-github.yml`** builds `src/weatherender/API/Dockerfile` and pushes `ghcr.io/weatherender-foundation/weatherender-api:{latest,$SHA}` on every push to `main`.
-5. **Single-Image Production Deployment:**
-   Render deploys only the image from `src/weatherender/API/Dockerfile` — it mounts `weatherender.WEB.app` internally via `WSGIMiddleware`, so one `uvicorn` process serves both the async v2 API and the full legacy Flask stack (UI, v1 API, `/health`, `/metrics`, `/apidocs`).
-
-   Locally, Compose runs two containers:
-   - `web` on **5001** — Gunicorn + Flask only (UI + sync API). No `/api/v2`.
-   - `api` on **8001** — Uvicorn + FastAPI with Flask mounted. Async v2 **and** the full Flask stack. This is what production looks like.
-
-
----
-
-## 7. Local vs production process model
-
-| Environment | Process | What it serves | Port |
+| Where | Service | Process | Routes |
 | --- | --- | --- | --- |
-| Local Compose `web` | Gunicorn + Flask | HTML UI, sync v1 API, `/health`, `/metrics`, `/apidocs`, `/api/ping` | `5001` |
-| Local Compose `api` | Uvicorn + FastAPI + Flask via `WSGIMiddleware` | Everything on `web` **plus** `/api/v2/*`, `/v2/docs`, `/v2/redoc` | `8001` |
-| Production / GHCR | Same as local `api` | Combined stack | Render `$PORT` |
+| Local Compose · `:5001` | `web` | Gunicorn + Flask (`gevent`) | Dashboard, v1, `/health`, `/metrics`, `/apidocs`, `/api/ping` |
+| Local Compose · `:8001` | `api` | Uvicorn + FastAPI; Flask mounted via WSGI | Everything on `:5001`, plus v2 and `/v2/docs` |
+| Production · Render `$PORT` | Combined API image | Uvicorn · 4 workers | Same combined route set as local `:8001` |
+
+The local Flask-only process is useful for developing and testing v1 independently. The combined API process is the production-shaped configuration and the image published to GHCR.
+
+## Request lifecycle
+
+### Weather API v1 · Flask
+
+`GET /api/weather?city=Berlin`
+
+1. Flask validates `city` with Marshmallow (1–100 characters).
+2. `WeatherService` checks Redis and, on a cache miss, requests WeatherAPI.
+3. Weatherender classifies the conditions with the SSCI algorithm.
+4. The handler records the request outcome in PostgreSQL and returns JSON.
+
+The v1 handler also records validation failures. Requests rejected by rate limiting do not reach the handler.
+
+### Weather API v2 · FastAPI
+
+`GET /api/v2/weather?city=Berlin`
+
+1. FastAPI validates and trims `city` with Pydantic v2.
+2. `AsyncWeatherService` checks Redis and, on a cache miss, requests WeatherAPI with `httpx`.
+3. Weatherender classifies current conditions and forecast days with SSCI.
+4. The handler records a successful response or upstream error using an async SQLAlchemy session and returns the response.
+
+Requests rejected during FastAPI validation or rate limiting do not reach the handler or create a request-history row.
+
+Both versions request a three-day WeatherAPI forecast. Transient network and upstream server errors are retried with exponential backoff; when Redis is unavailable, the request proceeds to the upstream provider instead.
+
+### Web dashboard and CLI
+
+- **Dashboard:** Flask uses the same synchronous service and cache as API v1. Interactive weather lookups are recorded; lightweight monitor requests and early returns that do not perform a lookup are not.
+- **CLI:** The `weatherender` console command prompts for a city and uses the shared weather service. Running it requires a WeatherAPI key and a reachable PostgreSQL database for request logging.
+
+## Components
+
+| Component | Location | Role |
+| --- | --- | --- |
+| Flask application | `src/weatherender/WEB/` | Dashboard, v1 routes, health checks, metrics, and Swagger UI |
+| FastAPI application | `src/weatherender/API/` | Async v2 routes, schemas, cache, database, and WSGI mount |
+| CLI | `src/weatherender/CLI/` | Installable `weatherender` command |
+| Shared services | `src/weatherender/services.py` · `API/async_services.py` | Sync and async WeatherAPI clients with retries |
+| Snow classification | `src/weatherender/snow.py` | Shared rule-based SSCI classifier |
+| Persistence | `src/weatherender/models.py` · `API/async_db.py` | SQLAlchemy sync/async sessions and request history |
+| Cache | `src/weatherender/cache.py` · `API/async_cache.py` | Redis sync/async clients and weather-response caching |
+| Schema migrations | `alembic/` | PostgreSQL schema versioning |
+| Tests and load tests | `tests/` · `load_tests/` | pytest coverage and k6 scenarios |
+
+## Data and operations
+
+### PostgreSQL
+
+SQLAlchemy stores weather request history in the `weather_requests` table. Alembic manages schema migrations. Both sync and async engines are created lazily and use configured connection pools.
+
+The scheduled cleanup removes request records older than 30 days and runs every seven days. An atomic lock file ensures that only one worker starts the scheduler in a container.
+
+### Redis
+
+Weather responses use a key based on the normalized city name and are cached for `REDIS_TTL` seconds (300 seconds by default). A Redis connection failure does not by itself fail the weather request: the service falls back to fetching fresh data from WeatherAPI.
+
+### Rate limits
+
+Flask-Limiter protects the dashboard and selected v1 routes; SlowAPI protects `/api/v2/weather`. Each limiter uses in-memory storage, so counters are per worker rather than globally shared. The configured weather endpoint limit is 25 requests per minute per IP per worker.
+
+### Health and observability
+
+| Route | Purpose |
+| --- | --- |
+| `/health` | Flask readiness check that verifies PostgreSQL connectivity |
+| `/api/v2/health` | FastAPI readiness check that verifies async PostgreSQL connectivity |
+| `/api/ping` | Lightweight liveness check; does not open a database session |
+| `/metrics` | Prometheus metrics from the Flask application |
+
+Application logs use structured JSON. Flask also applies security headers, limits request-body size, and checks for a `User-Agent` header (with health-route exceptions).
+
+## Technology choices
+
+| Area | Technologies |
+| --- | --- |
+| Language | Python 3.13+ |
+| Web | Flask · FastAPI · Uvicorn · Gunicorn |
+| Async I/O | `httpx` · `redis.asyncio` · `asyncpg` |
+| Data | PostgreSQL · SQLAlchemy · Alembic |
+| Validation and API docs | Marshmallow · Pydantic v2 · OpenAPI · Swagger UI |
+| Resilience and protection | Tenacity · Flask-Limiter · SlowAPI · Flask-Talisman |
+| Packaging and delivery | Docker · Docker Compose · PyPI · GHCR · GitHub Actions |
+| Quality and performance | pytest · Ruff · Mypy · k6 |
+
+Gunicorn's gevent bootstrap and `psycogreen` are used by the local Flask-only service. They are not the worker configuration for production: the combined production container runs Uvicorn, and its WSGI bridge uses standard thread-pool behavior.
+
+## Repository map
+
+```text
+src/weatherender/
+├── WEB/       Flask dashboard and synchronous API v1
+├── API/       FastAPI v2, async services, and mounted Flask app
+├── CLI/       Installable command-line entry point
+├── services.py
+├── cache.py
+├── models.py
+├── schemas.py
+├── snow.py
+└── config.py
+
+alembic/       PostgreSQL migrations
+tests/         pytest suite
+load_tests/   k6 smoke, load, stress, and spike scripts
+docs/          Project reference documentation and architecture diagram
+```
+
+## Related pages
+
+- [[Quick Start & Installation|Quick-Start-and-Installation]] — run the services locally
+- [[API Reference|API-Reference]] — endpoints, validation, and response formats
+- [[SSCI Snow Algorithm|SSCI-Algorithm]] — snow-condition inputs and classification rules
+- [[Deployment & Operations|Deployment-and-Operations]] — production services and deployment details
+- [[Performance & Benchmarks|Performance-and-Benchmarks]] — k6 methodology and historical results
