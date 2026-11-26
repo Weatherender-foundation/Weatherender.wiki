@@ -1,0 +1,2 @@
+- Troubleshooting: Addresses common container startup failures, Alembic/database connection issues, missing package environments, Redis connection dropouts (which fallback gracefully to live WeatherAPI data), Render free-tier cold starts, and Supabase database pauses.
+- FAQ: Explains differences between API v1 (Flask/Marshmallow/synchronous) and API v2 (FastAPI/Pydantic v2/asynchronous), documentation paths (/v2/docs and /apidocs), a 5-minute cache TTL, rate limits (25 requests/min per IP/worker), and the GNU Affero General Public License v3.0 (AGPL-3.0) licensing terms.

@@ -1,0 +1,3 @@
+- Development Workflow: Enforces code style and static typing via Ruff, Black, isort, and Mypy alongside pre-commit hooks. Contributions follow Conventional Commits and branch off main.
+- Release Process: Maintainers bump versions in pyproject.toml, update docs/CHANGELOG.md, tag releases, and trigger automated OIDC publishing to PyPI and GHCR via GitHub Actions.
+- Policies: Security vulnerability disclosures go to alexey.lyapin.inbox@gmail.com, codes of conduct follow Contributor Covenant v2.1, and project governance is managed by Alexey Lyapin under the Weatherender Foundation.

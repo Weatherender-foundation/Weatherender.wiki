@@ -1,0 +1,5 @@
+- Database Pollution via HEAD Requests (Issue #9): External uptime monitors sending HTTP HEAD requests triggered Flask GET handlers, flooding Supabase with empty WeatherRequest rows. Resolved by adding explicit HEAD support returning empty responses.
+- Flask-Limiter Blueprint Mismatch (Issue #10): Blueprint-wide rate limit conflicts caused 429 errors on /api/ping. Decoupled Limiter into a standalone module and applied explicit limits to public endpoints.
+- Gevent Monkey-Patching & Worker Crashes: Resolved SSL recursion errors and thread-queue deadlocks by moving early SSL patching into Gunicorn bootstrap files while keeping standard Python threads for FastAPI/a2wsgi.
+- Broken PyPI Wheel & Lazy DB Initialization: Fixed pyproject.toml package discovery (where = ["src"]) and refactored SQLAlchemy engines to initialize lazily on first access.
+- FastAPI @retry Decorator Ordering: Fixed unwrapped coroutine registration in Tenacity by placing @retry directly above the target async function, alongside an automated fixture to reset rate-limit counters in tests.

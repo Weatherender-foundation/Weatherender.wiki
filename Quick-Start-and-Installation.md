@@ -1,0 +1,3 @@
+- Docker Compose Setup: Run the full containerized stack (Flask, FastAPI + Flask, PostgreSQL, Redis, test database) by cloning the repository, configuring .env, and running docker compose up -d and Alembic migrations. Local services map to ports 5001 (Flask), 8001 (FastAPI + Flask), 5432 (PostgreSQL), 6379 (Redis), and 5433 (pytest DB).
+- Standalone CLI Package: Install via PyPI (pip install weatherender), requiring Python 3.13+ and a .env file with API and database keys.
+- Pre-Built Docker Image & Tests: Pull from GitHub Container Registry (ghcr.io/weatherender-foundation/weatherender-api:latest) or run pytest suites using isolated test containers.

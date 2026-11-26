@@ -1,0 +1,2 @@
+---
+© 2026 **Weatherender Foundation** · Created and maintained by **Alexey Lyapin** · Licensed under [GNU AGPL v3.0](https://github.com/Weatherender-foundation/Weatherender/blob/main/LICENSE) · [Trademarks](https://github.com/Weatherender-foundation/Weatherender/blob/main/TRADEMARKS.md)
